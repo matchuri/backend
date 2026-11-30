@@ -2,6 +2,7 @@ package matchuri.backend.api.recommendation;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -76,7 +77,7 @@ class RecommendationScoreComparisonIntegrationTest {
             room = entityManager.find(GroupRoom.class, room.getId());
             var recommendation = GroupRecommendation.preparing(room);
             entityManager.persist(recommendation);
-            var candidate = generator.generateCandidatesForRecommendation(room, recommendation, "{}", List.of()).getFirst();
+            var candidate = generator.generateCandidatesForRecommendation(room, recommendation, "{}", LocalDateTime.now()).getFirst();
             System.out.printf(Locale.ROOT, "SCORE_COMPARISON %s groupScore=%.1f%n", names.get(scenario), candidate.getScore());
         }
     }

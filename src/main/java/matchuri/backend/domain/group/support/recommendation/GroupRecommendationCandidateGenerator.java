@@ -2,6 +2,7 @@ package matchuri.backend.domain.group.support.recommendation;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,7 @@ public class GroupRecommendationCandidateGenerator {
     private final GroupRecommendationCategoryRepository groupRecommendationCategoryRepository;
     private final AttributeCategoryRepository attributeCategoryRepository;
     private final GroupRecommendationCategorySelector categorySelector;
+    private final GroupRecommendationHistoryReader historyReader;
     private final MenuRecommendationAlgorithmResolver menuRecommendationAlgorithmResolver;
     private final GroupLocationManager groupLocationManager;
     private final ObjectMapper objectMapper;
@@ -61,7 +63,7 @@ public class GroupRecommendationCandidateGenerator {
             GroupRoom room,
             GroupRecommendation recommendation,
             String contextJson,
-            List<Long> excludedMenuIds
+            LocalDateTime generatedAt
     ) {
         List<GroupRoomMember> activeMembers = groupRoomMemberRepository.findActiveMembersByRoomId(room.getId());
         List<MenuItem> menuItems = menuItemRepository.searchActiveMenuItems(null, List.of(), true, List.of(), true);
@@ -84,8 +86,8 @@ public class GroupRecommendationCandidateGenerator {
                 menuProfiles,
                 RecommendationContextSnapshot.of(recommendationContextJson),
                 GROUP_RECOMMENDATION_CANDIDATE_LIMIT,
-                List.of(),
-                excludedMenuIds,
+                historyReader.recentlyFinalizedMenuIds(room.getId(), generatedAt),
+                historyReader.recentlySkippedMenuIds(room.getId(), generatedAt),
                 Map.of(),
                 categories.stream()
                         .collect(Collectors.toMap(AttributeCategory::getId, AttributeCategory::getCategoryType))

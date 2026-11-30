@@ -8,11 +8,13 @@ import static matchuri.backend.domain.menu.entity.QMenuItem.menuItem;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import matchuri.backend.domain.group.entity.GroupMemberStatus;
 import matchuri.backend.domain.group.entity.GroupRecommendation;
+import matchuri.backend.domain.group.entity.GroupRecommendationStatus;
 import matchuri.backend.domain.group.entity.QGroupRecommendation;
 import matchuri.backend.domain.group.entity.QGroupRoomMember;
 import matchuri.backend.domain.group.entity.GroupRoomStatus;
@@ -25,6 +27,21 @@ import org.springframework.stereotype.Repository;
 public class GroupRecommendationRepositoryImpl implements GroupRecommendationRepositoryCustom {
 
     private final JPAQueryFactory jpaQueryFactory;
+
+    @Override
+    public List<Long> findFinalizedMenuIds(Long roomId, LocalDateTime after, LocalDateTime through) {
+        return jpaQueryFactory
+                .selectDistinct(groupRecommendationCandidate.menuItem.id)
+                .from(groupRecommendation)
+                .join(groupRecommendation.selectedCandidate, groupRecommendationCandidate)
+                .where(
+                        groupRecommendation.room.id.eq(roomId),
+                        groupRecommendation.status.eq(GroupRecommendationStatus.FINALIZED),
+                        groupRecommendation.endedAt.gt(after),
+                        groupRecommendation.endedAt.loe(through)
+                )
+                .fetch();
+    }
 
     @Override
     public List<GroupRecommendationStatusQueryRow> findLatestStatusesByRoomIds(Collection<Long> roomIds) {
