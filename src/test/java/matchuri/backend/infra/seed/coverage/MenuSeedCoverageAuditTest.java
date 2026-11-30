@@ -23,6 +23,10 @@ import matchuri.backend.infra.seed.coverage.MenuSeedCoverageAudit.ProfileFixture
 import matchuri.backend.infra.seed.coverage.MenuSeedCoverageAudit.Report;
 import matchuri.backend.infra.seed.coverage.MenuSeedCoverageAudit.UnsupportedProfileFixture;
 import matchuri.backend.domain.menu.entity.CategoryType;
+import matchuri.backend.domain.recommendation.algorithm.RecommendationTargetType;
+import matchuri.backend.domain.recommendation.algorithm.group.GroupMenuRecommendationAlgorithmV1;
+import matchuri.backend.domain.recommendation.algorithm.input.MenuRecommendationInput;
+import matchuri.backend.domain.recommendation.algorithm.input.TasteProfileSnapshot;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +39,32 @@ class MenuSeedCoverageAuditTest {
 
     @TempDir
     Path temporaryDirectory;
+
+    @Test
+    @DisplayName("그룹 동점 다양화는 수제비 대신 찜닭을 제안하고 샐러드 선호자의 최선은 보존한다")
+    void groupDiversityPreservesEachMembersBestSeedOption() throws IOException {
+        var index = MenuSeedCoverageAudit.index(classpathJson("seed/reference-data.json", ReferenceSeedData.class));
+        var fixtures = classpathJson("seed/recommendation-coverage-fixtures.json", Fixtures.class);
+        Map<String, List<Long>> preferences = fixtures.profiles().stream().collect(Collectors.toMap(ProfileFixture::code,
+                profile -> profile.preferredAttributes().stream().map(index.attributeIds()::get).toList()));
+
+        assertThat(groupMenuCodes(index, preferences, "KOREAN_SPICY_SOUP_HOT", "KOREAN_NUTTY_NOODLES_COLD_SOFT",
+                "KOREAN_SALTY_STEAMED_SOFT_HOT")).containsExactly("JANCHI_GUKSU", "SOY_PULP_STEW", "JJIMDAK");
+        assertThat(groupMenuCodes(index, preferences, "KOREAN_NUTTY_NOODLES_COLD_SOFT", "WESTERN_FRESH_RAW_CRUNCHY_COLD",
+                "MULTI_WESTERN_JAPANESE_FAST_FOOD_HOT")).containsExactly("SANDWICH", "CHOGYE_NOODLES", "SALAD");
+    }
+
+    private List<String> groupMenuCodes(MenuSeedCoverageAudit.SeedIndex index, Map<String, List<Long>> preferences,
+            String... profileCodes) {
+        List<TasteProfileSnapshot> members = new ArrayList<>();
+        for (String code : profileCodes) {
+            members.add(new TasteProfileSnapshot((long) members.size() + 1, code, preferences.get(code), List.of(), List.of()));
+        }
+        var input = new MenuRecommendationInput(RecommendationTargetType.GROUP, members, index.menus(), null,
+                3, List.of(), List.of(), Map.of(), index.categoryTypes());
+        return new GroupMenuRecommendationAlgorithmV1().recommend(input).candidates().stream()
+                .map(candidate -> index.menusById().get(candidate.menuId()).menuCode()).toList();
+    }
 
     @Test
     @DisplayName("완전 일치 메뉴 6개는 최초 3개와 SKIP 후 다른 3개를 추천하여 지원 기준을 통과한다")

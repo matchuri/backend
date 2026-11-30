@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -77,6 +76,7 @@ public class GroupRecommendationCandidateGenerator {
 
         List<TasteProfileSnapshot> participants = toTasteProfileSnapshots(activeMembers);
         List<MenuRecommendationProfile> menuProfiles = toMenuRecommendationProfiles(menuItems);
+        List<AttributeCategory> categories = attributeCategoryRepository.findAll();
 
         MenuRecommendationResult recommendationResult = algorithm.recommend(new MenuRecommendationInput(
                 RecommendationTargetType.GROUP,
@@ -87,13 +87,8 @@ public class GroupRecommendationCandidateGenerator {
                 List.of(),
                 excludedMenuIds,
                 Map.of(),
-                activeMembers.stream()
-                        .map(GroupRoomMember::getMember)
-                        .map(Member::getTasteProfile)
-                        .filter(Objects::nonNull)
-                        .flatMap(profile -> profile.getPreferAttributeCategories().stream())
-                        .collect(Collectors.toMap(AttributeCategory::getId, AttributeCategory::getCategoryType,
-                                (first, second) -> first))
+                categories.stream()
+                        .collect(Collectors.toMap(AttributeCategory::getId, AttributeCategory::getCategoryType))
         ));
 
         List<GroupRecommendationCandidate> candidates = saveGroupRecommendationCandidates(
@@ -102,15 +97,8 @@ public class GroupRecommendationCandidateGenerator {
                 menuItemById
         );
 
-        List<Long> candidateCategoryIds = recommendationResult.candidates().stream()
-                .flatMap(candidate -> menuItemById.get(candidate.menuId()).getMenuAttributeCategories().stream())
-                .map(MenuAttributeCategory::getAttributeCategory)
-                .map(AttributeCategory::getId)
-                .distinct()
-                .toList();
-
-        Map<Long, AttributeCategory> activeCategoriesById = attributeCategoryRepository
-                .findAllByIdInAndActiveTrue(candidateCategoryIds).stream()
+        Map<Long, AttributeCategory> activeCategoriesById = categories.stream()
+                .filter(AttributeCategory::isActive)
                 .collect(Collectors.toMap(AttributeCategory::getId, Function.identity()));
 
         List<SelectedCategory> selectedCategories = categorySelector.select(

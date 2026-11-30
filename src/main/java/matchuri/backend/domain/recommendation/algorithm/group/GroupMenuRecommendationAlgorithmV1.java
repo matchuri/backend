@@ -1,5 +1,6 @@
 package matchuri.backend.domain.recommendation.algorithm.group;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -14,6 +15,7 @@ import matchuri.backend.domain.recommendation.algorithm.input.MenuRecommendation
 import matchuri.backend.domain.recommendation.algorithm.input.TasteProfileSnapshot;
 import matchuri.backend.domain.recommendation.algorithm.output.MenuRecommendationCandidateResult;
 import matchuri.backend.domain.recommendation.algorithm.output.MenuRecommendationResult;
+import matchuri.backend.domain.recommendation.algorithm.support.MenuDiversityTags;
 import matchuri.backend.domain.recommendation.algorithm.support.RecommendationPreferenceMatchCalculator;
 import matchuri.backend.domain.recommendation.algorithm.support.RecommendationScoreNormalizer;
 import org.springframework.stereotype.Component;
@@ -21,7 +23,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlgorithm {
 
-    private static final String VERSION = "v1.1";
+    private static final String VERSION = "v1.2";
+    private static final long NO_SELECTABLE_MENU = -1;
     private static final double PARTICIPANT_PREFERENCE_SCORE = 50.0;
     private static final double DISLIKED_MENU_PENALTY = 25.0;
 
@@ -45,10 +48,45 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
                 .map(menu -> score(menu, input.participants(), input.attributeCategoryTypes()))
                 .sorted(Comparator.comparing(ScoredMenu::totalScore).reversed()
                         .thenComparing(scoredMenu -> scoredMenu.menu().menuId()))
-                .limit(input.candidateLimit())
                 .toList();
 
-        return new MenuRecommendationResult(type(), version(), toCandidates(scoredMenus));
+        List<ScoredMenu> selected = selectCandidates(scoredMenus, input.candidateLimit(), input.participants().size());
+        return new MenuRecommendationResult(type(), version(), toCandidates(selected));
+    }
+
+    private List<ScoredMenu> selectCandidates(List<ScoredMenu> ranked, int limit, int participantCount) {
+        List<ScoredMenu> baseline = ranked.subList(0, Math.min(limit, ranked.size()));
+        if (baseline.size() < 2) {
+            return baseline;
+        }
+        List<ScoredMenu> remaining = new ArrayList<>(ranked);
+        List<ScoredMenu> selected = new ArrayList<>();
+        Set<Long> selectedCooking = new HashSet<>();
+        Set<Long> selectedFood = new HashSet<>();
+        Comparator<ScoredMenu> tieOrder = Comparator
+                .comparing(ScoredMenu::tags, MenuDiversityTags.diversityOrder(selectedCooking, selectedFood))
+                .thenComparing(menu -> menu.menu().menuId());
+        for (ScoredMenu original : baseline) {
+            ScoredMenu next = remaining.stream()
+                    .takeWhile(menu -> Double.compare(menu.totalScore(), original.totalScore()) == 0)
+                    .min(tieOrder)
+                    .orElseThrow();
+            selected.add(next);
+            selectedCooking.addAll(next.tags().cookingMethods());
+            selectedFood.addAll(next.tags().foodCategories());
+            remaining.remove(next);
+        }
+        for (int member = 0; member < participantCount; member++) {
+            if (bestSelectableMatch(selected, member) < bestSelectableMatch(baseline, member)) {
+                return baseline;
+            }
+        }
+        return selected;
+    }
+
+    private long bestSelectableMatch(List<ScoredMenu> menus, int member) {
+        // A member's preference denominator is fixed across menus, so comparing match counts compares match rates.
+        return menus.stream().mapToLong(menu -> menu.selectableMatchCounts()[member]).max().orElse(NO_SELECTABLE_MENU);
     }
 
     private ScoredMenu score(
@@ -60,7 +98,9 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
         double preferenceScore = 0;
         int dislikedMemberCount = 0;
 
-        for (TasteProfileSnapshot participant : participants) {
+        long[] selectableMatchCounts = new long[participants.size()];
+        for (int member = 0; member < participants.size(); member++) {
+            TasteProfileSnapshot participant = participants.get(member);
             var preferenceMatch = RecommendationPreferenceMatchCalculator.calculate(
                     menu.attributeCategoryIds(),
                     participant.preferredAttributeCategoryIds(),
@@ -76,6 +116,9 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
 
             if (participant.dislikedMenuItemIds().contains(menu.menuId())) {
                 dislikedMemberCount++;
+                selectableMatchCounts[member] = NO_SELECTABLE_MENU;
+            } else {
+                selectableMatchCounts[member] = participantMatchingCount;
             }
         }
 
@@ -87,7 +130,8 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
 
         return new ScoredMenu(
                 menu,
-                participants.size(),
+                MenuDiversityTags.from(menu.attributeCategoryIds(), categoryTypes),
+                selectableMatchCounts,
                 preferenceMatchingCount,
                 dislikedMemberCount,
                 preferenceScore,
@@ -115,7 +159,7 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
                                     "rawScore", scoredMenu.totalScore()
                             ),
                             Map.of(
-                                    "participantCount", scoredMenu.participantCount()
+                                    "participantCount", scoredMenu.selectableMatchCounts().length
                             )
                     );
                 })
@@ -139,7 +183,8 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
 
     private record ScoredMenu(
             MenuRecommendationProfile menu,
-            int participantCount,
+            MenuDiversityTags tags,
+            long[] selectableMatchCounts,
             long preferenceMatchingCount,
             int dislikedMemberCount,
             double preferenceScore,
