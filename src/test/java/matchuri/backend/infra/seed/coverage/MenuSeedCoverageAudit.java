@@ -127,7 +127,7 @@ public final class MenuSeedCoverageAudit {
                 List.copyOf(fixtures.unsupportedProfiles()), metadata(index));
     }
 
-    private static SeedIndex index(ReferenceSeedData seed) {
+    static SeedIndex index(ReferenceSeedData seed) {
         require(seed != null, "seed must not be null");
         requireList(seed.attributeCategories(), "attributeCategories");
         requireList(seed.ingredients(), "ingredients");
@@ -473,7 +473,7 @@ public final class MenuSeedCoverageAudit {
     public record MenuMetadataCoverage(String menuCode, String menuName, List<CategoryType> missingCategoryTypes) {
     }
 
-    private record SeedIndex(
+    record SeedIndex(
             Map<CategoryReference, Long> attributeIds, Map<CategoryReference, String> attributeNames,
             Map<Long, CategoryType> categoryTypes, Map<String, Long> ingredientIds, Map<String, Long> menuIds,
             List<MenuRecommendationProfile> menus, Map<Long, MenuRecommendationProfile> menusById

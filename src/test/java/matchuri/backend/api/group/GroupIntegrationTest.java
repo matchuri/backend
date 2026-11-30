@@ -957,7 +957,7 @@ class GroupIntegrationTest {
     }
 
     @Test
-    @DisplayName("그룹 준비 완료는 저장된 음식 분류와 온도감 대안을 유형별로 계산한다")
+    @DisplayName("그룹 준비 완료는 음식 분류·온도 선호를 계산하고 미선택 조리 방식으로 동점 후보를 다양화한다")
     void groupRecommendationUsesExclusivePreferenceTypes() throws Exception {
         Member owner = saveMember("exclusive-owner", "배타적선호방장");
         Member member = saveMember("exclusive-member", "배타적선호멤버");
@@ -975,7 +975,14 @@ class GroupIntegrationTest {
             saveTasteProfile(participant, new AttributeCategory[]{korean, chinese, hot, cold},
                     new Ingredient[]{}, new MenuItem[]{});
         }
-        MenuItem menu = saveMenu("KOREAN_HOT", "한식 국물", korean, hot);
+        AttributeCategory soup = attributeCategoryRepository.save(
+                new AttributeCategory(CategoryType.COOKING_METHOD, "SOUP", "국물", 10));
+        AttributeCategory grilled = attributeCategoryRepository.save(
+                new AttributeCategory(CategoryType.COOKING_METHOD, "GRILLED", "구이", 20));
+        MenuItem menu = saveMenu("KOREAN_HOT", "한식 국물", korean, hot, soup);
+        saveMenu("SECOND_SOUP", "둘째 국물", korean, hot, soup);
+        saveMenu("THIRD_SOUP", "셋째 국물", korean, hot, soup);
+        MenuItem alternative = saveMenu("KOREAN_GRILL", "한식 구이", korean, hot, grilled);
         GroupRecommendation recommendation = groupRecommendationRepository.save(GroupRecommendation.preparing(room));
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/recommendations/{sessionId}/ready", room.getId(), recommendation.getId())
@@ -988,6 +995,7 @@ class GroupIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(GroupRecommendationStatus.OPEN.name()))
                 .andExpect(jsonPath("$.data.candidates[0].menuId").value(menu.getId()))
+                .andExpect(jsonPath("$.data.candidates[1].menuId").value(alternative.getId()))
                 .andExpect(jsonPath("$.data.candidates[0].score").value(100.0));
 
         GroupRecommendationCandidate candidate = groupRecommendationCandidateRepository
@@ -997,7 +1005,13 @@ class GroupIntegrationTest {
         if (candidateMeta.isTextual()) {
             candidateMeta = objectMapper.readTree(candidateMeta.asText());
         }
-        assertThat(candidateMeta.path("algorithmVersion").asText()).isEqualTo("v1.1");
+        assertThat(candidateMeta.path("algorithmVersion").asText()).isEqualTo("v1.2");
+        mockMvc.perform(get("/api/v1/groups/{groupId}/recommendations/{sessionId}/candidates",
+                        room.getId(), recommendation.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken(member))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidates[1].menuId").value(alternative.getId()))
+                .andExpect(jsonPath("$.data.candidates[1].rankNo").value(2));
     }
 
     @Test
@@ -1401,7 +1415,7 @@ class GroupIntegrationTest {
                 LocalDateTime.now()
         ));
         GroupRecommendationCandidate firstCandidate = groupRecommendationCandidateRepository.save(
-                new GroupRecommendationCandidate(recommendation, ramen, 1, 10.0, "{}")
+                new GroupRecommendationCandidate(recommendation, ramen, 1, 10.0, "{\"algorithmVersion\":\"v1.1\"}")
         );
         GroupRecommendationCandidate secondCandidate = groupRecommendationCandidateRepository.save(
                 new GroupRecommendationCandidate(recommendation, udon, 2, 5.0, "{}")
@@ -1417,6 +1431,8 @@ class GroupIntegrationTest {
                 .andExpect(jsonPath("$.data.sessionId").value(recommendation.getId()))
                 .andExpect(jsonPath("$.data.candidates.length()").value(2))
                 .andExpect(jsonPath("$.data.candidates[0].candidateId").value(firstCandidate.getId()))
+                .andExpect(jsonPath("$.data.candidates[0].rankNo").value(1))
+                .andExpect(jsonPath("$.data.candidates[0].score").value(10.0))
                 .andExpect(jsonPath("$.data.candidates[0].voteCount").value(0))
                 .andExpect(jsonPath("$.data.candidates[1].candidateId").value(secondCandidate.getId()))
                 .andExpect(jsonPath("$.data.candidates[1].voteCount").value(2));

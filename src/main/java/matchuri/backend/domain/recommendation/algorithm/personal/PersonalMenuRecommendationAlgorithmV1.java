@@ -14,6 +14,7 @@ import matchuri.backend.domain.recommendation.algorithm.RecommendationAlgorithmT
 import matchuri.backend.domain.recommendation.algorithm.input.MenuRecommendationInput;
 import matchuri.backend.domain.recommendation.algorithm.input.MenuRecommendationProfile;
 import matchuri.backend.domain.recommendation.algorithm.input.TasteProfileSnapshot;
+import matchuri.backend.domain.recommendation.algorithm.support.MenuDiversityTags;
 import matchuri.backend.domain.recommendation.algorithm.support.RecommendationPreferenceMatchCalculator;
 import matchuri.backend.domain.recommendation.algorithm.support.RecommendationScoreNormalizer;
 import matchuri.backend.domain.recommendation.algorithm.support.SingleParticipantMenuRecommendationAlgorithm;
@@ -46,17 +47,16 @@ public class PersonalMenuRecommendationAlgorithmV1 extends SingleParticipantMenu
         }
 
         var remaining = rankedMenus
-                .map(menu -> DiversityCandidate.from(menu, input.attributeCategoryTypes()))
+                .map(menu -> new DiversityCandidate(menu,
+                        MenuDiversityTags.from(menu.menu().attributeCategoryIds(), input.attributeCategoryTypes())))
                 .collect(Collectors.toCollection(ArrayList::new));
         List<ScoredMenu> selected = new ArrayList<>();
         Set<Long> selectedCookingMethods = new HashSet<>();
         Set<Long> selectedFoodCategories = new HashSet<>();
         boolean allSelectedCookingMethodsKnown = true;
         Comparator<DiversityCandidate> diversityOrder = Comparator
-                .comparing((DiversityCandidate candidate) ->
-                        addsDiversity(candidate.cookingMethods(), selectedCookingMethods), Comparator.reverseOrder())
-                .thenComparing(candidate -> addsDiversity(candidate.foodCategories(), selectedFoodCategories),
-                        Comparator.reverseOrder())
+                .comparing(DiversityCandidate::tags,
+                        MenuDiversityTags.diversityOrder(selectedCookingMethods, selectedFoodCategories))
                 .thenComparing(candidate -> candidate.scoredMenu().menu().menuId());
 
         while (selected.size() < limit && !remaining.isEmpty()) {
@@ -67,14 +67,14 @@ public class PersonalMenuRecommendationAlgorithmV1 extends SingleParticipantMenu
                     .orElseThrow();
             if (limit == DIVERSITY_REPLACEMENT_RANK && selected.size() == DIVERSITY_REPLACEMENT_RANK - 1
                     && allSelectedCookingMethodsKnown
-                    && !Collections.disjoint(next.cookingMethods(), selectedCookingMethods)) {
+                    && !Collections.disjoint(next.tags().cookingMethods(), selectedCookingMethods)) {
                 next = findDiverseThirdCandidate(remaining, next, selectedCookingMethods,
                         input.participants().getFirst().preferredAttributeCategoryIds(), diversityOrder);
             }
             selected.add(next.scoredMenu());
-            selectedCookingMethods.addAll(next.cookingMethods());
-            selectedFoodCategories.addAll(next.foodCategories());
-            allSelectedCookingMethodsKnown &= !next.cookingMethods().isEmpty();
+            selectedCookingMethods.addAll(next.tags().cookingMethods());
+            selectedFoodCategories.addAll(next.tags().foodCategories());
+            allSelectedCookingMethodsKnown &= !next.tags().cookingMethods().isEmpty();
             remaining.remove(next);
         }
         return selected;
@@ -89,19 +89,15 @@ public class PersonalMenuRecommendationAlgorithmV1 extends SingleParticipantMenu
     ) {
         double minimumScore = RecommendationScoreNormalizer.normalize(
                 regularThird.score() - MAX_DIVERSITY_SCORE_GAP, SCORE_MAX);
-        boolean matchesPreferredCooking = !Collections.disjoint(regularThird.cookingMethods(), preferredAttributeIds);
+        boolean matchesPreferredCooking = !Collections.disjoint(regularThird.tags().cookingMethods(), preferredAttributeIds);
         return remaining.stream()
                 .takeWhile(candidate -> candidate.score() >= minimumScore)
                 .filter(candidate -> candidate.score() < regularThird.score())
-                .filter(candidate -> addsDiversity(candidate.cookingMethods(), selectedCookingMethods))
+                .filter(candidate -> candidate.tags().addsCookingMethod(selectedCookingMethods))
                 .filter(candidate -> !matchesPreferredCooking
-                        || !Collections.disjoint(candidate.cookingMethods(), preferredAttributeIds))
+                        || !Collections.disjoint(candidate.tags().cookingMethods(), preferredAttributeIds))
                 .min(Comparator.comparingDouble(DiversityCandidate::score).reversed().thenComparing(diversityOrder))
                 .orElse(regularThird);
-    }
-
-    private static boolean addsDiversity(Set<Long> candidateTags, Set<Long> selectedTags) {
-        return !candidateTags.isEmpty() && !selectedTags.isEmpty() && Collections.disjoint(candidateTags, selectedTags);
     }
 
     @Override
@@ -148,24 +144,10 @@ public class PersonalMenuRecommendationAlgorithmV1 extends SingleParticipantMenu
                 menuAttributeIds, preferredAttributeIds, categoryTypes);
     }
 
-    private record DiversityCandidate(ScoredMenu scoredMenu, Set<Long> cookingMethods, Set<Long> foodCategories) {
+    private record DiversityCandidate(ScoredMenu scoredMenu, MenuDiversityTags tags) {
 
         private double score() {
             return scoredMenu.totalScore();
-        }
-
-        private static DiversityCandidate from(ScoredMenu scoredMenu, Map<Long, CategoryType> categoryTypes) {
-            Set<Long> cookingMethods = new HashSet<>();
-            Set<Long> foodCategories = new HashSet<>();
-            for (Long attributeId : scoredMenu.menu().attributeCategoryIds()) {
-                CategoryType type = categoryTypes.get(attributeId);
-                if (type == CategoryType.COOKING_METHOD) {
-                    cookingMethods.add(attributeId);
-                } else if (type == CategoryType.FOOD_CATEGORY) {
-                    foodCategories.add(attributeId);
-                }
-            }
-            return new DiversityCandidate(scoredMenu, cookingMethods, foodCategories);
         }
     }
 }
