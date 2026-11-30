@@ -1005,7 +1005,7 @@ class GroupIntegrationTest {
         if (candidateMeta.isTextual()) {
             candidateMeta = objectMapper.readTree(candidateMeta.asText());
         }
-        assertThat(candidateMeta.path("algorithmVersion").asText()).isEqualTo("v1.2");
+        assertThat(candidateMeta.path("algorithmVersion").asText()).isEqualTo("v1.3");
         mockMvc.perform(get("/api/v1/groups/{groupId}/recommendations/{sessionId}/candidates",
                         room.getId(), recommendation.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(accessToken(member))))
@@ -1891,6 +1891,35 @@ class GroupIntegrationTest {
         assertThat(finalizedRecommendation.getContextJson()).contains("127.027610");
         assertThat(finalizedRecommendation.getContextJson()).contains("1000");
         assertThat(finalizedRecommendation.getContextJson()).contains("서울 강남구 테헤란로 123");
+    }
+
+    @Test
+    @DisplayName("다음 그룹 추천을 열면 직전 투표의 최종 메뉴만 빠지고 선택되지 않은 후보는 다시 추천된다")
+    void openingNextRecommendationExcludesOnlyTheFinalizedMenu() throws Exception {
+        Member owner = saveMember("repeat-menu-owner", "메뉴확정방장");
+        GroupRoom room = saveGroupOwnedBy(owner, "최근 메뉴 그룹");
+        MenuItem winner = saveMenu("recent-winner", "비빔밥");
+        MenuItem runnerUp = saveMenu("runner-up", "김밥");
+        GroupRecommendation previous = groupRecommendationRepository.save(new GroupRecommendation(room, LocalDateTime.now()));
+        groupRecommendationCandidateRepository.save(new GroupRecommendationCandidate(previous, winner, 1, 80, "{}"));
+        groupRecommendationCandidateRepository.save(new GroupRecommendationCandidate(previous, runnerUp, 2, 70, "{}"));
+        String token = bearer(accessToken(owner));
+        mockMvc.perform(patch("/api/v1/groups/{groupId}/recommendations/{sessionId}/finalize", room.getId(), previous.getId())
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.finalCandidate.menuId").value(winner.getId()));
+
+        var created = mockMvc.perform(post("/api/v1/groups/{groupId}/recommendations", room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk()).andReturn();
+        long nextId = objectMapper.readTree(created.getResponse().getContentAsByteArray()).at("/data/sessionId").asLong();
+        mockMvc.perform(post("/api/v1/groups/{groupId}/recommendations/{sessionId}/ready", room.getId(), nextId)
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OPEN"))
+                .andExpect(jsonPath("$.data.candidates.length()").value(1))
+                .andExpect(jsonPath("$.data.candidates[0].menuId").value(runnerUp.getId()));
     }
 
     @Test

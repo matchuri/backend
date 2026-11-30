@@ -14,17 +14,17 @@ import org.springframework.stereotype.Component;
 public class GroupRecommendationOpeningManager {
 
     private final GroupRecommendationCandidateGenerator candidateGenerator;
-    private final GroupRecommendationHistoryReader historyReader;
     private final GroupRecommendationResultAssembler resultAssembler;
 
     public List<GroupRecommendationCandidateResult> open(GroupRoom room, GroupRecommendation recommendation) {
+        LocalDateTime generatedAt = LocalDateTime.now();
         List<GroupRecommendationCandidate> candidates = candidateGenerator.generateCandidatesForRecommendation(
                 room,
                 recommendation,
                 null,
-                historyReader.recentlySkippedMenuIds(room.getId())
+                generatedAt
         );
-        recommendation.open(LocalDateTime.now());
+        recommendation.open(generatedAt);
         return resultAssembler.toCandidateResults(candidates, 0);
     }
 }

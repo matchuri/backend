@@ -63,7 +63,7 @@ class GroupMenuRecommendationAlgorithmV1Test {
         MenuRecommendationResult result = algorithm.recommend(input);
 
         assertThat(result.algorithmType()).isEqualTo(RecommendationAlgorithmType.GROUP);
-        assertThat(result.algorithmVersion()).isEqualTo("v1.2");
+        assertThat(result.algorithmVersion()).isEqualTo("v1.3");
         assertThat(result.candidates().getFirst().score()).isEqualTo(100.0);
         assertThat(result.candidates().getFirst().scoreBreakdown().get("rawScore")).isEqualTo(150.0);
     }
@@ -95,12 +95,14 @@ class GroupMenuRecommendationAlgorithmV1Test {
     }
 
     @Test
-    void appliesRestrictionsAndSkipBeforeSelectingFromAShortList() {
+    void appliesRestrictionsRecentSelectionsAndSkipBeforeSelectingFromAShortList() {
         var member = new TasteProfileSnapshot(1L, "1", List.of(), List.of(99L), List.of());
         var restricted = new MenuRecommendationProfile(3L, "M3", "제한 메뉴", List.of(11L), List.of(99L));
         var menus = List.of(menu(1, 10L), menu(2, 10L), restricted, menu(4, 11L));
-        assertThat(recommend(List.of(member), menus, List.of(4L))).extracting(MenuRecommendationCandidateResult::menuId)
-                .containsExactly(1L, 2L);
+        var input = new MenuRecommendationInput(RecommendationTargetType.GROUP, List.of(member), menus,
+                null, 3, List.of(1L), List.of(4L), Map.of(), TYPES);
+        assertThat(algorithm.recommend(input).candidates()).extracting(MenuRecommendationCandidateResult::menuId)
+                .containsExactly(2L);
         assertThat(recommend(List.of(member), menus, List.of(1L, 2L, 4L))).isEmpty();
     }
 

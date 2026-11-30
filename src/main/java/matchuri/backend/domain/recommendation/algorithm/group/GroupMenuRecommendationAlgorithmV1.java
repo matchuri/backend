@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlgorithm {
 
-    private static final String VERSION = "v1.2";
+    private static final String VERSION = "v1.3";
     private static final long NO_SELECTABLE_MENU = -1;
     private static final double PARTICIPANT_PREFERENCE_SCORE = 50.0;
     private static final double DISLIKED_MENU_PENALTY = 25.0;
@@ -41,10 +41,12 @@ public class GroupMenuRecommendationAlgorithmV1 implements MenuRecommendationAlg
     @Override
     public MenuRecommendationResult recommend(MenuRecommendationInput input) {
         Set<Long> restrictedIngredientIds = collectRestrictionIngredientIds(input.participants());
+        Set<Long> excludedMenuIds = new HashSet<>(input.recentSelectedMenuIds());
+        excludedMenuIds.addAll(input.recentlySkippedMenuIds());
 
         List<ScoredMenu> scoredMenus = input.menus().stream()
                 .filter(menu -> !containsAny(menu.ingredientIds(), restrictedIngredientIds))
-                .filter(menu -> !input.recentlySkippedMenuIds().contains(menu.menuId()))
+                .filter(menu -> !excludedMenuIds.contains(menu.menuId()))
                 .map(menu -> score(menu, input.participants(), input.attributeCategoryTypes()))
                 .sorted(Comparator.comparing(ScoredMenu::totalScore).reversed()
                         .thenComparing(scoredMenu -> scoredMenu.menu().menuId()))
