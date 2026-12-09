@@ -18,6 +18,7 @@
 - 실패 원인 분석에 상세 로그가 필요할 때만 해당 테스트를 `--quiet` 없이 다시 실행합니다.
 - API registry drift: `python scripts/audit_api_contract.py --root . --strict`
 - JPA mapping drift: `python scripts/audit_jpa_schema.py --root . --strict`
+- 위 두 검사의 정상·실패 픽스처: `python -B -m unittest discover -s scripts/tests -v`. FE 소비 계약 대조는 양쪽 저장소를 읽는 작업에서 수행합니다.
 - API 계약 변경 시 OpenAPI metadata, Swagger 산출물, 관련 `../../docs/api/` 문서를 함께 확인합니다.
 - Swagger/OpenAPI 산출물 전용 테스트는 작성하지 않습니다. API 변경은 service/domain 테스트나 필요한 controller 통합 테스트로 검증합니다.
 - 데이터 모델 변경 시 엔티티와 테스트를 기준으로 검증하고, 구조가 아닌 정책이 바뀐 경우에만 `../../docs/data/policies.md`를 수정합니다.
